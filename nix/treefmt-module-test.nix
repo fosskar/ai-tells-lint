@@ -2,15 +2,13 @@
   lib,
   pkgs,
   runCommand,
-  treefmt-nix,
   treefmtModule,
 }:
 let
   evalWith =
     programConfig:
-    (treefmt-nix.lib.evalModule pkgs {
+    (pkgs.treefmt.evalConfig {
       imports = [ treefmtModule ];
-      projectRootFile = "flake.nix";
       programs.ai-tells-lint = programConfig;
     }).config.settings.formatter.ai-tells-lint;
 

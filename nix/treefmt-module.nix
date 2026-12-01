@@ -1,5 +1,4 @@
-# written by hand: treefmt-nix's mkFormatterModule is internal and takes the
-# package from pkgs
+# works with both nixpkgs' treefmt.withConfig and treefmt-nix
 {
   lib,
   pkgs,
@@ -71,7 +70,7 @@ in
 
   config = lib.mkIf cfg.enable {
     settings.formatter.ai-tells-lint = {
-      command = cfg.package;
+      command = lib.getExe cfg.package;
       options = lib.optionals (cfg.settings != { }) [
         "--config"
         (toString (settingsFormat.generate "ai-tells-lint.toml" cfg.settings))

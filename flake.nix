@@ -3,14 +3,9 @@
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
-    treefmt-nix = {
-      url = "github:numtide/treefmt-nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     nixbot = {
       url = "github:Mic92/nixbot";
       inputs.nixpkgs.follows = "nixpkgs";
-      inputs.treefmt-nix.follows = "treefmt-nix";
     };
   };
 
@@ -18,7 +13,6 @@
     {
       self,
       nixpkgs,
-      treefmt-nix,
       nixbot,
     }:
     let
@@ -27,7 +21,7 @@
         "aarch64-linux"
       ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
-      treefmtFor = forAllSystems (pkgs: treefmt-nix.lib.evalModule pkgs ./nix/treefmt.nix);
+      treefmtFor = forAllSystems (pkgs: pkgs.treefmt.withConfig ./nix/treefmt.nix);
     in
     {
       # nixbot scheduled effects: flake input updates
@@ -49,11 +43,10 @@
           inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) ai-tells-lint;
         in
         {
-          formatting = treefmtFor.${pkgs.stdenv.hostPlatform.system}.config.build.check self;
+          formatting = treefmtFor.${pkgs.stdenv.hostPlatform.system}.check self;
           inherit ai-tells-lint;
           inherit (ai-tells-lint.passthru.tests) unit cli;
           treefmt-module = pkgs.callPackage ./nix/treefmt-module-test.nix {
-            inherit treefmt-nix;
             treefmtModule = self.treefmtModules.default;
           };
         }
@@ -63,13 +56,11 @@
         default = pkgs.mkShell {
           packages = [
             pkgs.python3
-            treefmtFor.${pkgs.stdenv.hostPlatform.system}.config.build.wrapper
+            treefmtFor.${pkgs.stdenv.hostPlatform.system}
           ];
         };
       });
 
-      formatter = forAllSystems (
-        pkgs: treefmtFor.${pkgs.stdenv.hostPlatform.system}.config.build.wrapper
-      );
+      formatter = forAllSystems (pkgs: treefmtFor.${pkgs.stdenv.hostPlatform.system});
     };
 }
