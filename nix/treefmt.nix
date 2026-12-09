@@ -80,20 +80,8 @@ in
       command = "prettier";
       options = [ "--write" ];
       includes = [
-        "*.cjs"
-        "*.css"
-        "*.html"
-        "*.js"
         "*.json"
-        "*.json5"
-        "*.jsx"
         "*.md"
-        "*.mdx"
-        "*.mjs"
-        "*.scss"
-        "*.ts"
-        "*.tsx"
-        "*.vue"
         "*.yaml"
         "*.yml"
       ];

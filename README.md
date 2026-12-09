@@ -5,7 +5,7 @@
 
 **A report-only linter for LLM writing tells in markdown prose and in code and config comments.**
 
-[![treefmt-nix module](https://img.shields.io/badge/treefmt--nix-module-5277C3?style=flat-square&logo=nixos&logoColor=white)](#with-treefmt-nix)
+[![treefmt module](https://img.shields.io/badge/treefmt-module-5277C3?style=flat-square&logo=nixos&logoColor=white)](#with-treefmt)
 [![Python](https://img.shields.io/badge/Python-standard_library_only-3776AB?style=flat-square&logo=python&logoColor=white)](./ai_tells_lint.py)
 [![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
 
@@ -33,22 +33,22 @@ Each hit is one line: `path:line:col: rule-id: message: match`. The exit status 
 
 The file suffix selects what is scanned:
 
-| Suffix                                                       | Scanned text                                                                                                                                                                                                                                       |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.md`                                                        | Prose. Fenced and indented code, HTML comments and tags, inline code, URLs, link targets and double-quoted text are skipped.                                                                                                                       |
-| `.nix`                                                       | `#` and `/* */` comments, including comments inside `${ }` interpolations. Strings are skipped.                                                                                                                                                    |
-| `.sh`                                                        | `#` comments. Strings, parameter expansions such as `${a#b}`, heredoc bodies and the shebang line are skipped.                                                                                                                                     |
-| `.py`                                                        | `#` comments, found with the python tokenizer. Strings and docstrings are skipped, and so is a shebang on line 1.                                                                                                                                  |
-| `.go`                                                        | `//` and `/* */` comments. Strings, raw strings in backticks and rune literals are skipped.                                                                                                                                                        |
-| `.rs`                                                        | `//`, `///`, `//!` and nested `/* */` comments. Strings, raw strings such as `r#"..."#`, char literals and lifetimes are handled.                                                                                                                  |
-| `.c`, `.h`, `.java`                                          | `//` and `/* */` comments. Strings and char literals are skipped, and so are Java text blocks.                                                                                                                                                     |
-| `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts`, `.cts` | `//` and `/* */` comments, including comments inside template literal `${ }` expressions. Strings, template literals and regex literals are skipped. Text between JSX tags is not scanned, and an apostrophe in it can hide the comments after it. |
-| `.yaml`, `.yml`                                              | `#` comments that start a line or follow whitespace. Quoted scalars and block scalars (`\|` and `>`) are skipped.                                                                                                                                  |
-| `.toml`                                                      | `#` comments. All four string forms are skipped.                                                                                                                                                                                                   |
+| Suffix                                                            | Scanned text                                                                                                                                                                                                                                       |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.md`, `.markdown`                                                | Prose. Fenced and indented code, HTML comments and tags, inline code, URLs, link targets and double-quoted text are skipped.                                                                                                                       |
+| `.nix`                                                            | `#` and `/* */` comments, including comments inside `${ }` interpolations. Strings are skipped.                                                                                                                                                    |
+| `.sh`, `.bash`, `.zsh`                                            | `#` comments. Strings, parameter expansions such as `${a#b}`, heredoc bodies and the shebang line are skipped.                                                                                                                                     |
+| `.py`                                                             | `#` comments, found with the python tokenizer. Strings and docstrings are skipped, and so is a shebang on line 1.                                                                                                                                  |
+| `.go`                                                             | `//` and `/* */` comments. Strings, raw strings in backticks and rune literals are skipped.                                                                                                                                                        |
+| `.rs`                                                             | `//`, `///`, `//!` and nested `/* */` comments. Strings, raw strings such as `r#"..."#`, char literals and lifetimes are handled.                                                                                                                  |
+| `.c`, `.h`, `.cpp`, `.cc`, `.cxx`, `.hpp`, `.hh`, `.hxx`, `.java` | `//` and `/* */` comments. Strings and char literals are skipped, and so are Java text blocks.                                                                                                                                                     |
+| `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts`, `.cts`      | `//` and `/* */` comments, including comments inside template literal `${ }` expressions. Strings, template literals and regex literals are skipped. Text between JSX tags is not scanned, and an apostrophe in it can hide the comments after it. |
+| `.yaml`, `.yml`                                                   | `#` comments that start a line or follow whitespace. Quoted scalars and block scalars (`\|` and `>`) are skipped.                                                                                                                                  |
+| `.toml`                                                           | `#` comments. All four string forms are skipped.                                                                                                                                                                                                   |
 
 Words and phrases match only as whole words, case-insensitive, and phrases match across line breaks. A rule with `raw = true` also looks inside code, quotes and URLs, which is how `markup-artefact` finds tracking parameters in links.
 
-### With treefmt-nix
+### With treefmt
 
 Add the flake input:
 
@@ -57,6 +57,25 @@ Add the flake input:
   inputs.ai-tells-lint = {
     url = "github:fosskar/ai-tells-lint";
     inputs.nixpkgs.follows = "nixpkgs";
+  };
+}
+```
+
+The module works with both nixpkgs' built-in `pkgs.treefmt.withConfig` and `treefmt-nix`.
+
+With nixpkgs' `pkgs.treefmt.withConfig` (no `treefmt-nix` input needed):
+
+```nix
+pkgs.treefmt.withConfig {
+  imports = [ inputs.ai-tells-lint.treefmtModules.default ];
+
+  programs.ai-tells-lint = {
+    enable = true;
+    excludes = [ "vendor/*" ];
+    settings = {
+      ignore = [ "em-dash" ];
+      allow.ai-vocabulary = [ "leverage" ];
+    };
   };
 }
 ```
@@ -167,14 +186,14 @@ The ids in `select`, `ignore`, `extend`, `allow`, `min-hits` and `per-file-ignor
 
 To keep a deliberate use, put a marker in a comment. In markdown, use an HTML comment; markers in prose, inline code or fenced code have no effect.
 
-| Marker                                   | Effect                                                       |
-| ---------------------------------------- | ------------------------------------------------------------ |
-| `ai-tells-lint: allow em-dash`           | Suppress `em-dash` on this line.                             |
-| `ai-tells-lint: allow-next-line em-dash` | Suppress `em-dash` on the next line.                         |
-| `ai-tells-lint: off`                     | Suppress all rules from this line until `ai-tells-lint: on`. |
-| `ai-tells-lint: on`                      | End an `off` region.                                         |
+| Marker                                   | Effect                                                                            |
+| ---------------------------------------- | --------------------------------------------------------------------------------- |
+| `ai-tells-lint: allow em-dash`           | Suppress `em-dash` on this line.                                                  |
+| `ai-tells-lint: allow-next-line em-dash` | Suppress `em-dash` on the next line.                                              |
+| `ai-tells-lint: off`                     | Suppress all rules (or listed rule ids) from this line until `ai-tells-lint: on`. |
+| `ai-tells-lint: on`                      | End an `off` region for all rules (or listed rule ids).                           |
 
-`allow` and `allow-next-line` take a comma-separated list of rule ids, or none for all rules. A hit that spans lines counts on its first line. For example:
+All four markers take a comma-separated list of rule ids, or none for all rules. A hit that spans lines counts on its first line. For example:
 
 ```markdown
 Firms leverage debt to fund buybacks. <!-- ai-tells-lint: allow ai-vocabulary -->
@@ -204,6 +223,7 @@ x = cache_size  # the pivotal value, from the spec  ai-tells-lint: allow ai-voca
 | `negative-parallelism`   | `not just X, but Y` and `it is not X, it is Y`.                                                    |
 | `performative-honesty`   | `to be honest`, `let me be clear` and similar.                                                     |
 | `staged-reveal`          | Lead-ins that announce a point before making it.                                                   |
+| `negation-chain`         | Stacked `no X, no Y, no Z` negation lists.                                                         |
 | `participle-tail`        | A trailing `, highlighting its ...` clause that adds commentary.                                   |
 | `signposting`            | Explainer phrases that announce the structure of the text.                                         |
 | `signposting-emphatic`   | `Full stop.` as a closer and `At the end of the day` opening a sentence.                           |
@@ -238,6 +258,7 @@ These sources documented the patterns the rules look for. They are listed from p
 - **[Wikipedia: Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing)**: words from its list of AI vocabulary, and the categories behind several rules: undue emphasis, vague attributions, negative parallelisms, superficial analyses, collaborative communication and reference markup bugs.
 - **[LLM cliche highlighter](https://tools.simonwillison.net/llm-cliche-highlighter)** by Simon Willison: the patterns behind most regex rules. Part of its patterns are adapted from the Wikipedia guide.
 - **[vale-ai-tells](https://github.com/tbhb/vale-ai-tells)** by Tony Burns: words and phrases from its Vale styles, for example `EmDashUsage`, `OverusedVocabulary`, `ServesAsDodge`, `PromotionalPuffery` and `ClosingPleasantries`.
+- **[vale-llm-slop](https://github.com/Syntaf/vale-llm-slop)**: marketing hype intensifiers and spoken filler phrases.
 - **Farid Zakaria**: the post [Hiding my AI slop from my Nix friends](https://fzakaria.com/2026/09/28/hiding-my-ai-slop-from-my-nix-friends), `writingStyle` in [nix-home `agent-settings.nix`](https://github.com/fzakaria/nix-home/blob/master/users/fmzakari/agent-settings.nix) and [omnibin `tools/check-prose.py`](https://github.com/fzakaria/omnibin/blob/fc56e228eaf26407d976d59f4dcda306ead87345/tools/check-prose.py), which build on the Wikipedia guide and the highlighter: the idea of a deterministic prose check in the build, and words and phrases for several rules. His `check-prose.py` is a standalone script run as a flake check; ai-tells-lint is a treefmt formatter instead, so it plugs into an existing treefmt-nix setup.
 - **[A Hacker News comment by tyre](https://news.ycombinator.com/item?id=49413456)**, a personal list of banned phrases posted under Fabien Sanglard's [My agent.md to improve LLM-assisted code quality](https://fabiensanglard.net/agent.md/index.html): words and phrases for eight rules, which cite it as "HN tyre".
 
