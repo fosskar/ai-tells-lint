@@ -26,12 +26,15 @@ words = [
   "commendable",
   "cutting-edge",
   "democratize",
+  "democratized",
   "democratizes",
   "democratizing",
   "embark",
+  "embarked",
   "embarking",
   "embarks",
   "empower",
+  "empowered",
   "empowering",
   "empowerment",
   "empowers",
@@ -77,6 +80,7 @@ words = [
   "showcases",
   "showcasing",
   "supercharge",
+  "supercharged",
   "supercharges",
   "supercharging",
   "tapestries",
@@ -84,6 +88,7 @@ words = [
   "testament",
   "transformative",
   "unleash",
+  "unleashed",
   "unleashes",
   "unleashing",
   "unparalleled",
@@ -98,7 +103,9 @@ source = "vale-ai-tells OverusedVocabulary; Wikipedia AI vocabulary; fzakaria wr
 phrases = [
   "delve deeper",
   "delve into",
+  "delved deeper",
   "delved into",
+  "delves deeper",
   "delves into",
   "delving deeper",
   "delving into",
@@ -139,10 +146,13 @@ examples = ["The gateway serves as the entry point."]
 [[rule]]
 id = "puffery"
 message = "significance inflation; state the concrete fact"
-source = "Wikipedia undue emphasis and promotional language; vale-ai-tells PromotionalPuffery; fzakaria writingStyle"
+source = "Wikipedia undue emphasis and promotional language; vale-ai-tells PromotionalPuffery; vale-llm-slop; fzakaria writingStyle"
 phrases = [
+  "battle-tested",
+  "blazingly fast",
   "continues to thrive",
   "deeply rooted",
+  "enterprise-grade",
   "ever-changing landscape",
   "evolving landscape",
   "has emerged as",
@@ -156,6 +166,9 @@ phrases = [
   "rich heritage",
   "rich history",
   "setting the stage for",
+  "shed light on",
+  "shedding light on",
+  "sheds light on",
   "underscores the importance",
   "underscores the need",
   "underscoring the importance",
@@ -298,8 +311,19 @@ regex = [
   '\bthat[\x27\u2019]s\s+the\s+trap\b',
   '\bthis\s+matters\s+because\b',
   '\b(?:that|this)(?:\s+is|\s+was|[\x27\u2019]s)\s+the\s+(?:whole|entire)\s+(?:point|game)\b',
+  '\b(?:the\s+)?bottom\s+line\s+(?:is|was)\b',
+  '\bbottom\s+line:',
 ]
 examples = ["Here's the thing: the cache is local."]
+
+[[rule]]
+id = "negation-chain"
+message = "stacked negation list; state what it does instead"
+source = "Willison llm-cliche-highlighter; vale-ai-tells"
+regex = [
+  '\bno\s+[\w-]+(?:\s+[\w-]+)?,\s+no\s+[\w-]+(?:\s+[\w-]+)?,\s+(?:and\s+)?no\s+[\w-]+\b',
+]
+examples = ["No fluff, no filler, no jargon."]
 
 [[rule]]
 id = "participle-tail"
@@ -313,9 +337,12 @@ examples = ["The service restarted, highlighting the importance of tests."]
 [[rule]]
 id = "signposting"
 message = "explainer signposting; get to the point"
-source = "vale-ai-tells UnpackExplore and OpeningCliches; Wikipedia AI vocabulary; HN tyre"
+source = "vale-ai-tells UnpackExplore and OpeningCliches; vale-llm-slop; Wikipedia AI vocabulary; HN tyre"
 phrases = [
+  "at its core",
   "deep dive",
+  "go ahead and",
+  "in a nutshell",
   "in conclusion",
   "in the realm of",
   "in today's fast-paced",
@@ -323,6 +350,9 @@ phrases = [
   "let's break this down",
   "let's dive in",
   "let's dive into",
+  "let's unpack",
+  "simply put,",
+  "to put it simply",
   "without further ado",
 ]
 examples = ["Let's dive into the details."]
@@ -383,6 +413,7 @@ regex = [
   'turn0(?:search|news|image|view)\d',
   '\[cite:\s*\d',
   '【\d+†',
+  '\ue200(?:cite|entity|navlist)\ue202',
   'utm_source=(?:chatgpt\.com|openai|copilot\.com|perplexity)',
   'generated\s+with\s+\[?claude\s+code',
   'co-authored-by:\s*claude',
