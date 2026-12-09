@@ -324,6 +324,10 @@ class Java(unittest.TestCase):
         text = 'String s = """\n  // pivotal "quoted"\n  """; // pivotal\n'
         self.assertEqual(lint(text, "java"), [(3, 11, "ai-vocabulary")])
 
+    def test_text_block_escaped_quotes(self):
+        text = 'String s = """\n  \\"\\"\\" // pivotal\n  """; // pivotal\n'
+        self.assertEqual(lint(text, "java"), [(3, 11, "ai-vocabulary")])
+
 
 class Yaml(unittest.TestCase):
     def test_comment_needs_preceding_space(self):
@@ -393,6 +397,22 @@ class Suppression(unittest.TestCase):
         text = "pivotal\n<!-- ai-tells-lint: off -->\npivotal\n\npivotal\n<!-- ai-tells-lint: on -->\npivotal\n"
         self.assertEqual(
             lint(text, "md"), [(1, 1, "ai-vocabulary"), (7, 1, "ai-vocabulary")]
+        )
+
+    def test_off_and_on_per_rule(self):
+        text = (
+            "<!-- ai-tells-lint: off em-dash -->\n"
+            "a pivotal \u2014 step\n"
+            "<!-- ai-tells-lint: on em-dash -->\n"
+            "a pivotal \u2014 step\n"
+        )
+        self.assertEqual(
+            lint(text, "md"),
+            [
+                (2, 3, "ai-vocabulary"),
+                (4, 3, "ai-vocabulary"),
+                (4, 11, "em-dash"),
+            ],
         )
 
     def test_multiline_hit_uses_start_line(self):
@@ -548,6 +568,10 @@ class ScannerBugs(unittest.TestCase):
         text = 'echo "$(printf "%s" "a # pivotal")" # pivotal\n'
         self.assertEqual(lint(text, "sh"), [(1, 39, "ai-vocabulary")])
 
+    def test_shell_param_expansion_with_quoted_brace(self):
+        text = 'echo ${a:-"}"} # pivotal\n'
+        self.assertEqual(lint(text, "sh"), [(1, 18, "ai-vocabulary")])
+
     def test_js_regex_after_keyword(self):
         text = "function f(s) { return /[//] pivotal x/.test(s); } // pivotal\n"
         self.assertEqual(lint(text, "js"), [(1, 55, "ai-vocabulary")])
@@ -681,6 +705,7 @@ class Config(unittest.TestCase):
             ({**base, "words": []}, "words"),
             ({**base, "regex": ["("]}, "regex"),
             ({**base, "words": ["a"], "raw": "yes"}, "raw"),
+            ({**base, "words": ["a"], "source": 123}, "source"),
             ({**base, "words": ["a"], "severity": "high"}, "severity"),
             ({**base, "id": "em-dash", "regex": ["x"]}, "em-dash"),
         ):
@@ -742,6 +767,9 @@ class Cli(unittest.TestCase):
                 ("a.tsx", "// pivotal\n"),
                 ("a.yml", "# pivotal\n"),
                 ("a.h", "/* pivotal */\n"),
+                ("a.cpp", "// pivotal\n"),
+                ("a.bash", "# pivotal\n"),
+                ("README.MD", "pivotal\n"),
             ):
                 with self.subTest(name):
                     path = Path(tmp) / name

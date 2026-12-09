@@ -18,10 +18,9 @@ import os
 import re
 import sys
 import tokenize
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-
-import tomllib
 
 RULES_PATH = Path(__file__).with_name("rules.toml")
 CONFIG_NAME = ".ai-tells-lint.toml"
@@ -48,6 +47,8 @@ SUPPRESS = re.compile(
 # regex may run across it, but words and phrases cannot match inside it.
 BREAK = "\x01"
 MASK = "\x00"
+NON_SPACE = re.compile(r"\S")
+NON_NL = re.compile(r"[^\n]")
 
 SEGMENT_SEP = re.compile(r"\n[ \t]*\n|" + BREAK + "+")
 
@@ -124,23 +125,24 @@ def _literal(s):
     return re.escape(s).replace("'", "['\u2019]")
 
 
-def _bounded(body, first, last):
-    left = r"(?<![\w./-])" if re.match(r"\w", first) else ""
-    right = r"(?![\w/-]|\.\w)" if re.match(r"\w", last) else ""
-    return left + body + right
-
-
 def _compile(kind, items):
     if kind == "regex":
         return re.compile("|".join(f"(?:{r})" for r in items), re.IGNORECASE)
     items = sorted(items, key=len, reverse=True)
-    if kind == "words":
-        alts = [_bounded(_literal(w), w[0], w[-1]) for w in items]
-    else:
-        alts = [
-            _bounded(r"\s+".join(_literal(t) for t in p.split()), p[0], p[-1])
-            for p in items
-        ]
+    groups = {}
+    for item in items:
+        body = (
+            _literal(item)
+            if kind == "words"
+            else r"\s+".join(_literal(t) for t in item.split())
+        )
+        key = (bool(re.match(r"\w", item[0])), bool(re.match(r"\w", item[-1])))
+        groups.setdefault(key, []).append(body)
+    alts = []
+    for (left_w, right_w), bodies in groups.items():
+        left = r"\b(?<![\w./-])" if left_w else ""
+        right = r"\b(?![\w/-]|\.\w)" if right_w else ""
+        alts.append(f"{left}(?:{'|'.join(bodies)}){right}")
     return re.compile("|".join(alts), re.IGNORECASE)
 
 
@@ -175,6 +177,10 @@ def _rule(entry, what):
         raise ConfigError(f"{what}: needs exactly one of {', '.join(RULE_KINDS)}")
     kind = kinds[0]
     items = _strings(entry[kind], f"{what}: {kind}", allow_empty=False)
+    if "source" in entry and (
+        not isinstance(entry["source"], str) or not entry["source"]
+    ):
+        raise ConfigError(f"{what}: source must be a non-empty string")
     raw = entry.get("raw", False)
     if not isinstance(raw, bool):
         raise ConfigError(f"{what}: raw must be true or false")
@@ -288,12 +294,12 @@ def configure(rules, config):
         for rule_id in _strings(ids, f"per-file-ignores.{pattern}"):
             known(rule_id, f"per-file-ignores.{pattern}")
 
-    selected = by_id.keys()
+    selected = set(by_id)
     if "select" in config:
-        selected = _strings(config["select"], "select")
+        selected = set(_strings(config["select"], "select"))
         for rule_id in selected:
             known(rule_id, "select")
-    ignored = _strings(config.get("ignore", []), "ignore")
+    ignored = set(_strings(config.get("ignore", []), "ignore"))
     for rule_id in ignored:
         known(rule_id, "ignore")
     return [
@@ -309,7 +315,7 @@ class Region:
 
     def __init__(self, text, keep_all):
         self.text = text
-        self.chars = list(text) if keep_all else [_break(c) for c in text]
+        self.chars = list(text if keep_all else NON_SPACE.sub(BREAK, text))
         # spans of text that may hold suppression markers; None: the region
         self.marker_spans = None
 
@@ -317,17 +323,13 @@ class Region:
         self.chars[start:end] = self.text[start:end]
 
     def drop(self, start, end):
-        self.chars[start:end] = [_break(c) for c in self.text[start:end]]
+        self.chars[start:end] = NON_SPACE.sub(BREAK, self.text[start:end])
 
     def blank(self, start, end):
         self.chars[start:end] = " " * len(self.text[start:end])
 
     def __str__(self):
         return "".join(self.chars)
-
-
-def _break(c):
-    return c if c.isspace() else BREAK
 
 
 def _line_comment(text, region, i):
@@ -350,7 +352,8 @@ def scan_md(text):
         end = pos + len(line)
         m = MD_FENCE.match(line)
         blank = not line.strip()
-        indent = len(line.expandtabs(4)) - len(line.expandtabs(4).lstrip())
+        expanded = line.expandtabs(4)
+        indent = len(expanded) - len(expanded.lstrip())
         if not fence and not blank:
             if in_code and indent >= 4:
                 region.drop(pos, end)
@@ -384,13 +387,14 @@ def scan_md(text):
     # markers count only in html comments outside fenced and inline code
     unfenced = str(region)
     in_code = [m.span() for m in INLINE_MASKS[0].finditer(unfenced)]
+    html_comments = list(MD_HTML_COMMENT.finditer(text))
     region.marker_spans = [
         m.span()
-        for m in MD_HTML_COMMENT.finditer(text)
+        for m in html_comments
         if unfenced[m.start()] != BREAK
         and not any(s <= m.start() < e for s, e in in_code)
     ]
-    for m in MD_HTML_COMMENT.finditer(text):
+    for m in html_comments:
         region.drop(m.start(), m.end())
     return region
 
@@ -439,7 +443,7 @@ def scan_nix(text):
             end = n if end < 0 else end
             region.blank(i, i + 2)
             region.keep(i + 2, end)
-            region.blank(end, end + 2)
+            region.blank(end, min(end + 2, n))
             i = end + 2
         elif c == '"':
             stack.append("str")
@@ -538,13 +542,20 @@ def scan_sh(text):
         elif text.startswith("$'", i):
             i = _skip_quoted(text, i + 1, "'")
         elif text.startswith("${", i):
-            depth = 0
-            i += 1
-            while i < n:
-                depth += {"{": 1, "}": -1}.get(text[i], 0)
-                i += 1
-                if depth == 0:
-                    break
+            depth = 1
+            i += 2
+            while i < n and depth:
+                ch = text[i]
+                if ch == "\\":
+                    i += 2
+                elif ch == "'":
+                    close = text.find("'", i + 1)
+                    i = n if close < 0 else close + 1
+                elif ch == '"':
+                    i = _sh_skip_dquote(text, i)
+                else:
+                    depth += {"{": 1, "}": -1}.get(ch, 0)
+                    i += 1
         elif text.startswith("$#", i):
             i += 2
         elif c == "#" and (i == 0 or text[i - 1] in SH_WORD_START):
@@ -675,9 +686,10 @@ def scan_c(text, lang):
             i = _js_regex(text, i)
             last = "/"
         elif lang == "java" and text.startswith('"""', i):
-            end = text.find('"""', i + 3)
-            i = n if end < 0 else end + 3
-            last = '"'
+            j = i + 3
+            while j < n and not text.startswith('"""', j):
+                j += 2 if text[j] == "\\" else 1
+            i = min(j + 3, n)
         elif c == '"':
             i = _skip_quoted(text, i, '"')
             last = '"'
@@ -690,7 +702,6 @@ def scan_c(text, lang):
         elif c == "`" and lang == "go":
             end = text.find("`", i + 1)
             i = n if end < 0 else end + 1
-            last = "`"
         elif (
             lang == "rs"
             and (m := RS_RAW_STRING.match(text, i))
@@ -699,12 +710,12 @@ def scan_c(text, lang):
             close = '"' + m.group(1)
             end = text.find(close, m.end())
             i = n if end < 0 else end + len(close)
-            last = '"'
         elif c.isalpha() or c in "_$":
             j = i + 1
             while j < n and (text[j].isalnum() or text[j] in "_$"):
                 j += 1
-            last = text[i:j]
+            if lang == "js":
+                last = text[i:j]
             i = j
         else:
             if c == "{":
@@ -714,7 +725,7 @@ def scan_c(text, lang):
                     stack.pop()
                 else:
                     stack[-1] -= 1
-            if not c.isspace():
+            if lang == "js" and not c.isspace():
                 last = c
             i += 1
     return region
@@ -736,8 +747,13 @@ def scan_yaml(text):
         elif c == "'" and _yaml_scalar_start(text, i):
             # '' is an escaped quote inside a single-quoted scalar
             j = i + 1
-            while j < n and not (text[j] == "'" and not text.startswith("''", j)):
-                j += 2 if text.startswith("''", j) else 1
+            while j < n:
+                if text[j] == "'":
+                    if text.startswith("''", j):
+                        j += 2
+                        continue
+                    break
+                j += 1
             i = j + 1
         elif c == '"' and _yaml_scalar_start(text, i):
             i = _skip_quoted(text, i, '"')
@@ -808,7 +824,16 @@ SCANNERS = {
 
 SUFFIXES = {
     **{kind: kind for kind in SCANNERS},
+    "markdown": "md",
+    "bash": "sh",
+    "zsh": "sh",
     "h": "c",
+    "cpp": "c",
+    "cc": "c",
+    "cxx": "c",
+    "hpp": "c",
+    "hh": "c",
+    "hxx": "c",
     "jsx": "js",
     "mjs": "js",
     "cjs": "js",
@@ -820,14 +845,15 @@ SUFFIXES = {
 }
 
 
+def _mask_match(m):
+    s = m.group(0)
+    return NON_NL.sub(MASK, s) if "\n" in s else MASK * len(s)
+
+
 def _mask_inline(segment):
-    chars = list(segment)
     for pattern in INLINE_MASKS:
-        for m in pattern.finditer("".join(chars)):
-            for k in range(m.start(), m.end()):
-                if chars[k] != "\n":
-                    chars[k] = MASK
-    return "".join(chars)
+        segment = pattern.sub(_mask_match, segment)
+    return segment
 
 
 def _segments(region):
@@ -857,14 +883,20 @@ def _suppressions(scanned, region, line_starts):
                     None if ids is None or current is None else current | ids
                 )
             else:
-                switches.append((line, directive == "off"))
+                switches.append((line, m.start(), directive == "off", ids))
     switches.sort()
+    switch_lines = [s[0] for s in switches]
 
     def suppressed(line, rule_id):
         if line in allowed and (allowed[line] is None or rule_id in allowed[line]):
             return True
-        i = bisect.bisect_right(switches, (line, True))
-        return i > 0 and switches[i - 1][1]
+        if not switches:
+            return False
+        off = False
+        for _, _, is_off, ids in switches[: bisect.bisect_right(switch_lines, line)]:
+            if ids is None or rule_id in ids:
+                off = is_off
+        return off
 
     return suppressed
 
@@ -880,7 +912,7 @@ def lint(text, kind, rules):
 
     line_starts = [0] + [m.end() for m in re.finditer("\n", text)]
     suppressed = _suppressions(scanned, region, line_starts)
-    hits = set()
+    hits = []
     for rule in rules:
         source = region if rule.raw else prose
         for start, end in segments:
@@ -893,7 +925,7 @@ def lint(text, kind, rules):
                 matched = " ".join(region[m.start() : m.end()].split())
                 found.append(Hit(line, col, rule.id, rule.message, matched))
             if len(found) >= rule.min_hits:
-                hits.update(found)
+                hits.extend(found)
     return sorted(hits)
 
 
@@ -937,7 +969,7 @@ def main(argv):
 
     status = 0
     for name in args.files:
-        kind = SUFFIXES.get(Path(name).suffix[1:])
+        kind = SUFFIXES.get(Path(name).suffix[1:].lower())
         if kind is None:
             print(f"{name}: unsupported file type", file=sys.stderr)
             status = 2
